@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FFT Visualizer</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080a0f;
+    --panel: #0d1117;
+    --border: #1a2235;
+    --accent: #00ffe1;
+    --accent2: #ff3cac;
+    --accent3: #f9c80e;
+    --text: #c8d8e8;
+    --dim: #3a4a5a;
+    --glow: 0 0 18px #00ffe155, 0 0 40px #00ffe122;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Scanline overlay */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.07) 2px,
+      rgba(0,0,0,0.07) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    flex-shrink: 0;
+  }
+
+  .logo {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 1.1rem;
+    color: var(--accent);
+    text-shadow: var(--glow);
+    letter-spacing: 3px;
+  }
+
+  .logo span { color: var(--accent2); }
+
+  .status-bar {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--dim);
+  }
+
+  .stat { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .stat-val { color: var(--accent); font-size: 0.9rem; }
+  .stat-label { font-size: 0.6rem; letter-spacing: 1px; text-transform: uppercase; }
+
+  .canvas-area {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  #gridCanvas { opacity: 0.25; }
+  #mainCanvas { z-index: 2; }
+
+  footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 8px 18px;
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+    transition: all 0.15s;
+    position: relative;
+    clip-path: polygon(6px 0%, 100% 0%, calc(100% - 6px) 100%, 0% 100%);
+  }
+
+  .btn:hover {
+    background: var(--accent);
+    color: var(--bg);
+    box-shadow: var(--glow);
+  }
+
+  .btn.active {
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  .btn.danger { border-color: var(--accent2); color: var(--accent2); }
+  .btn.danger:hover, .btn.danger.active { background: var(--accent2); color: var(--bg); box-shadow: 0 0 18px #ff3cac55; }
+
+  .divider {
+    width: 1px;
+    height: 28px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+
+  .knob-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--dim);
+    letter-spacing: 1px;
+  }
+
+  .knob-group label { text-transform: uppercase; }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 80px;
+    height: 3px;
+    background: var(--border);
+    outline: none;
+    border-radius: 0;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px; height: 18px;
+    background: var(--accent);
+    cursor: pointer;
+    clip-path: polygon(50% 0%, 100% 30%, 100% 70%, 50% 100%, 0% 70%, 0% 30%);
+  }
+
+  input[type=range]:focus { outline: none; }
+
+  .mode-group { display: flex; gap: 4px; }
+
+  .drop-zone {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+
+  .drop-zone.hidden { opacity: 0; }
+
+  .drop-icon {
+    font-size: 3rem;
+    opacity: 0.3;
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  .drop-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.9rem;
+    color: var(--dim);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+
+  .drop-sub {
+    font-size: 0.75rem;
+    color: var(--dim);
+    opacity: 0.6;
+    letter-spacing: 2px;
+  }
+
+  #fileInput { display: none; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 0.2; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(1.05); }
+  }
+
+  .corner-decoration {
+    position: absolute;
+    width: 20px; height: 20px;
+    border-color: var(--accent);
+    border-style: solid;
+    opacity: 0.4;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .corner-tl { top: 8px; left: 8px; border-width: 1px 0 0 1px; }
+  .corner-tr { top: 8px; right: 8px; border-width: 1px 1px 0 0; }
+  .corner-bl { bottom: 8px; left: 8px; border-width: 0 0 1px 1px; }
+  .corner-br { bottom: 8px; right: 8px; border-width: 0 1px 1px 0; }
+
+  .file-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--dim);
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">FFT<span>/</span>SCOPE</div>
+  <div class="status-bar">
+    <div class="stat"><span class="stat-val" id="peakFreq">—</span><span class="stat-label">Peak Hz</span></div>
+    <div class="stat"><span class="stat-val" id="peakDb">—</span><span class="stat-label">Peak dB</span></div>
+    <div class="stat"><span class="stat-val" id="sampleRate">—</span><span class="stat-label">Sample Rate</span></div>
+    <div class="stat"><span class="stat-val" id="fpsDisplay">—</span><span class="stat-label">FPS</span></div>
+  </div>
+</header>
+
+<div class="canvas-area" id="canvasArea">
+  <div class="corner-decoration corner-tl"></div>
+  <div class="corner-decoration corner-tr"></div>
+  <div class="corner-decoration corner-bl"></div>
+  <div class="corner-decoration corner-br"></div>
+  <canvas id="gridCanvas"></canvas>
+  <canvas id="mainCanvas"></canvas>
+
+  <div class="drop-zone" id="dropZone">
+    <div class="drop-icon">⬡</div>
+    <div class="drop-text">Drop audio file or use mic</div>
+    <div class="drop-sub">MP3 · WAV · OGG · FLAC · M4A</div>
+  </div>
+</div>
+
+<footer>
+  <button class="btn" id="micBtn">⬡ MIC</button>
+  <button class="btn" id="fileBtn">⬡ FILE</button>
+  <input type="file" id="fileInput" accept="audio/*">
+  <span class="file-label" id="fileName"></span>
+
+  <div class="divider"></div>
+
+  <div class="mode-group">
+    <button class="btn active" data-mode="bars" id="modeBar">BARS</button>
+    <button class="btn" data-mode="wave" id="modeWave">WAVE</button>
+    <button class="btn" data-mode="circle" id="modeCircle">RADIAL</button>
+    <button class="btn" data-mode="filled" id="modeFilled">FILLED</button>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="knob-group">
+    <label>Smooth</label>
+    <input type="range" id="smoothing" min="0" max="0.97" step="0.01" value="0.82">
+  </div>
+  <div class="knob-group">
+    <label>Gain</label>
+    <input type="range" id="gain" min="0.5" max="4" step="0.1" value="1.5">
+  </div>
+  <div class="knob-group">
+    <label>Bands</label>
+    <input type="range" id="fftSize" min="5" max="11" step="1" value="8">
+  </div>
+</footer>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+let audioCtx, analyser, source, gainNode;
+let animId;
+let mode = 'bars';
+let isRunning = false;
+let frameCount = 0, lastFpsTime = performance.now(), fps = 0;
+let dataArray, bufferLength;
+
+const FFT_SIZES = [32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
+
+const mainCanvas = document.getElementById('mainCanvas');
+const gridCanvas = document.getElementById('gridCanvas');
+const ctx = mainCanvas.getContext('2d');
+const gctx = gridCanvas.getContext('2d');
+
+// ─── Resize ───────────────────────────────────────────────────────────────────
+function resize() {
+  const area = document.getElementById('canvasArea');
+  const w = area.clientWidth, h = area.clientHeight;
+  mainCanvas.width = gridCanvas.width = w;
+  mainCanvas.height = gridCanvas.height = h;
+  drawGrid();
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+// ─── Grid ─────────────────────────────────────────────────────────────────────
+function drawGrid() {
+  const w = gridCanvas.width, h = gridCanvas.height;
+  gctx.clearRect(0, 0, w, h);
+  gctx.strokeStyle = '#1a2235';
+  gctx.lineWidth = 1;
+
+  const cols = 20, rows = 10;
+  for (let i = 0; i <= cols; i++) {
+    const x = (w / cols) * i;
+    gctx.beginPath(); gctx.moveTo(x, 0); gctx.lineTo(x, h); gctx.stroke();
+  }
+  for (let i = 0; i <= rows; i++) {
+    const y = (h / rows) * i;
+    gctx.beginPath(); gctx.moveTo(0, y); gctx.lineTo(w, y); gctx.stroke();
+  }
+
+  // dB labels
+  gctx.fillStyle = '#2a3a4a';
+  gctx.font = '500 10px Share Tech Mono, monospace';
+  gctx.textAlign = 'left';
+  for (let i = 0; i <= rows; i++) {
+    const db = Math.round(-10 - (90 / rows) * i);
+    gctx.fillText(db + ' dB', 4, (h / rows) * i + 12);
+  }
+}
+
+// ─── Audio Setup ──────────────────────────────────────────────────────────────
+function setupAnalyser(sourceNode) {
+  if (analyser) analyser.disconnect();
+  if (gainNode) gainNode.disconnect();
+
+  analyser = audioCtx.createAnalyser();
+  gainNode = audioCtx.createGain();
+  gainNode.gain.value = parseFloat(document.getElementById('gain').value);
+  analyser.fftSize = FFT_SIZES[parseInt(document.getElementById('fftSize').value)];
+  analyser.smoothingTimeConstant = parseFloat(document.getElementById('smoothing').value);
+
+  sourceNode.connect(gainNode);
+  gainNode.connect(analyser);
+  analyser.connect(audioCtx.destination);
+
+  bufferLength = analyser.frequencyBinCount;
+  dataArray = new Uint8Array(bufferLength);
+
+  document.getElementById('sampleRate').textContent = (audioCtx.sampleRate / 1000).toFixed(1) + 'k';
+  isRunning = true;
+  if (animId) cancelAnimationFrame(animId);
+  animate();
+}
+
+// MIC
+document.getElementById('micBtn').addEventListener('click', async () => {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (source) source.disconnect();
+    source = audioCtx.createMediaStreamSource(stream);
+    document.getElementById('dropZone').classList.add('hidden');
+    document.getElementById('fileName').textContent = '⬡ microphone input';
+    setupAnalyser(source);
+  } catch(e) {
+    alert('Microphone access denied or unavailable.');
+  }
+});
+
+// FILE
+document.getElementById('fileBtn').addEventListener('click', () => {
+  document.getElementById('fileInput').click();
+});
+
+document.getElementById('fileInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  loadAudioFile(file);
+});
+
+async function loadAudioFile(file) {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  if (source) { try { source.stop(); } catch(e){} source.disconnect(); }
+
+  const ab = await file.arrayBuffer();
+  const buffer = await audioCtx.decodeAudioData(ab);
+  source = audioCtx.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+  source.start(0);
+
+  document.getElementById('dropZone').classList.add('hidden');
+  document.getElementById('fileName').textContent = '⬡ ' + file.name;
+  setupAnalyser(source);
+}
+
+// Drag & drop
+const canvasArea = document.getElementById('canvasArea');
+canvasArea.addEventListener('dragover', e => e.preventDefault());
+canvasArea.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('audio/')) loadAudioFile(file);
+});
+
+// ─── Controls ─────────────────────────────────────────────────────────────────
+document.getElementById('smoothing').addEventListener('input', () => {
+  if (analyser) analyser.smoothingTimeConstant = parseFloat(document.getElementById('smoothing').value);
+});
+
+document.getElementById('gain').addEventListener('input', () => {
+  if (gainNode) gainNode.gain.value = parseFloat(document.getElementById('gain').value);
+});
+
+document.getElementById('fftSize').addEventListener('input', () => {
+  if (analyser) {
+    analyser.fftSize = FFT_SIZES[parseInt(document.getElementById('fftSize').value)];
+    bufferLength = analyser.frequencyBinCount;
+    dataArray = new Uint8Array(bufferLength);
+  }
+});
+
+document.querySelectorAll('[data-mode]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    mode = btn.dataset.mode;
+    document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  });
+});
+
+// ─── Color helpers ────────────────────────────────────────────────────────────
+function freqColor(norm, alpha = 1) {
+  // Cyan → Magenta → Yellow gradient mapped to frequency
+  const stops = [
+    [0,   [0,   255, 225]], // cyan
+    [0.4, [80,  120, 255]], // blue-violet
+    [0.7, [255, 60,  172]], // magenta
+    [1.0, [249, 200, 14 ]], // yellow
+  ];
+  let lo = stops[0], hi = stops[stops.length - 1];
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (norm >= stops[i][0] && norm <= stops[i+1][0]) { lo = stops[i]; hi = stops[i+1]; break; }
+  }
+  const t = (norm - lo[0]) / (hi[0] - lo[0] + 0.0001);
+  const r = Math.round(lo[1][0] + t * (hi[1][0] - lo[1][0]));
+  const g = Math.round(lo[1][1] + t * (hi[1][1] - lo[1][1]));
+  const b = Math.round(lo[1][2] + t * (hi[1][2] - lo[1][2]));
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+// ─── Draw Modes ───────────────────────────────────────────────────────────────
+function drawBars(w, h) {
+  const count = Math.min(bufferLength, 512);
+  const barW = w / count;
+  let peak = 0, peakIdx = 0;
+
+  for (let i = 0; i < count; i++) {
+    const v = dataArray[i] / 255;
+    const barH = v * h;
+    const x = i * barW;
+    const norm = i / count;
+
+    if (dataArray[i] > peak) { peak = dataArray[i]; peakIdx = i; }
+
+    // glow bar
+    const grad = ctx.createLinearGradient(x, h, x, h - barH);
+    grad.addColorStop(0, freqColor(norm, 0.3));
+    grad.addColorStop(1, freqColor(norm, 1));
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, h - barH, barW - 1, barH);
+
+    // top cap highlight
+    if (barH > 3) {
+      ctx.fillStyle = freqColor(norm, 0.9);
+      ctx.fillRect(x, h - barH, barW - 1, 2);
+    }
+  }
+
+  return { peak, peakIdx, count };
+}
+
+function drawWave(w, h) {
+  analyser.getByteTimeDomainData(dataArray);
+  const sliceW = w / bufferLength;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#00ffe1';
+  ctx.shadowBlur = 10;
+  ctx.shadowColor = '#00ffe1';
+  ctx.beginPath();
+  for (let i = 0; i < bufferLength; i++) {
+    const v = dataArray[i] / 128;
+    const y = (v * h) / 2;
+    const x = i * sliceW;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // second pass: fill
+  analyser.getByteFrequencyData(dataArray);
+  return { peak: Math.max(...dataArray), peakIdx: dataArray.indexOf(Math.max(...dataArray)), count: bufferLength };
+}
+
+function drawFilled(w, h) {
+  const count = Math.min(bufferLength, 512);
+  const sliceW = w / count;
+
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+
+  for (let i = 0; i < count; i++) {
+    const v = dataArray[i] / 255;
+    const barH = v * h;
+    const x = i * sliceW;
+    ctx.lineTo(x, h - barH);
+  }
+  ctx.lineTo(w, h);
+  ctx.closePath();
+
+  const grad = ctx.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0,   freqColor(0,   0.7));
+  grad.addColorStop(0.4, freqColor(0.4, 0.7));
+  grad.addColorStop(0.7, freqColor(0.7, 0.7));
+  grad.addColorStop(1,   freqColor(1,   0.7));
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // stroke top
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  for (let i = 0; i < count; i++) {
+    const v = dataArray[i] / 255;
+    const x = i * sliceW;
+    ctx.lineTo(x, h - v * h);
+  }
+  ctx.strokeStyle = '#00ffe1aa';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  let peak = 0, peakIdx = 0;
+  for (let i = 0; i < count; i++) { if (dataArray[i] > peak) { peak = dataArray[i]; peakIdx = i; } }
+  return { peak, peakIdx, count };
+}
+
+function drawCircle(w, h) {
+  const cx = w / 2, cy = h / 2;
+  const r = Math.min(w, h) * 0.28;
+  const count = Math.min(bufferLength, 256);
+  const angleStep = (Math.PI * 2) / count;
+
+  for (let i = 0; i < count; i++) {
+    const v = dataArray[i] / 255;
+    const angle = i * angleStep - Math.PI / 2;
+    const len = v * r * 1.5;
+    const norm = i / count;
+
+    const x1 = cx + Math.cos(angle) * r;
+    const y1 = cy + Math.sin(angle) * r;
+    const x2 = cx + Math.cos(angle) * (r + len);
+    const y2 = cy + Math.sin(angle) * (r + len);
+
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = freqColor(norm, 0.85);
+    ctx.lineWidth = Math.max(1, (w / count) * 1.5);
+    ctx.stroke();
+  }
+
+  // center ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 1, 0, Math.PI * 2);
+  ctx.strokeStyle = '#00ffe133';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  let peak = 0, peakIdx = 0;
+  for (let i = 0; i < count; i++) { if (dataArray[i] > peak) { peak = dataArray[i]; peakIdx = i; } }
+  return { peak, peakIdx, count };
+}
+
+// ─── Main Loop ────────────────────────────────────────────────────────────────
+function animate() {
+  if (!isRunning) return;
+  animId = requestAnimationFrame(animate);
+
+  const w = mainCanvas.width, h = mainCanvas.height;
+
+  // FPS
+  frameCount++;
+  const now = performance.now();
+  if (now - lastFpsTime >= 500) {
+    fps = Math.round(frameCount / ((now - lastFpsTime) / 1000));
+    document.getElementById('fpsDisplay').textContent = fps;
+    frameCount = 0; lastFpsTime = now;
+  }
+
+  // Get frequency data (except wave mode gets it internally)
+  if (mode !== 'wave') analyser.getByteFrequencyData(dataArray);
+
+  // Clear with trail effect
+  ctx.fillStyle = 'rgba(8, 10, 15, 0.88)';
+  ctx.fillRect(0, 0, w, h);
+
+  let result;
+  if (mode === 'bars')   result = drawBars(w, h);
+  else if (mode === 'wave')   result = drawWave(w, h);
+  else if (mode === 'filled') result = drawFilled(w, h);
+  else if (mode === 'circle') result = drawCircle(w, h);
+
+  // Update stats
+  if (result && analyser) {
+    const nyq = audioCtx.sampleRate / 2;
+    const freqPerBin = nyq / analyser.frequencyBinCount;
+    const peakHz = Math.round(result.peakIdx * freqPerBin);
+    const peakDb = Math.round((result.peak / 255) * 90 - 90);
+    document.getElementById('peakFreq').textContent = peakHz > 0 ? peakHz.toLocaleString() : '—';
+    document.getElementById('peakDb').textContent = result.peak > 0 ? peakDb : '—';
+  }
+}
+</script>
+</body>
+</html>
